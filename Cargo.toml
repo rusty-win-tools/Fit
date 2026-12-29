@@ -1,0 +1,25 @@
+[package]
+name = "fit"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+image = { version = "0.25.10", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
+lopdf = { version = "0.38", default-features = false }
+pulse_ui = { path = "ui" }
+rfd = "0.15"
+tempfile = "3.27"
+windows = { version = "0.61.3", features = [
+    "Data_Pdf", "Graphics_Imaging", "Media_Editing", "Media_MediaProperties",
+    "Media_Transcoding", "Storage_Streams", "UI", "Win32_System_WinRT",
+] }
+windows-future = "0.2.1"
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 2
+strip = true
