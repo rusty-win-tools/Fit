@@ -1,0 +1,25 @@
+[package]
+name = "rusty-fit-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "fit"
+path = '..\..\src\lib.rs'
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+image = { version = "0.25.10", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
+lopdf = { version = "0.38", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3.27"
+windows = { version = "0.61.3", features = [
+    "Data_Pdf", "Graphics_Imaging", "Media_Editing", "Media_MediaProperties",
+    "Media_Transcoding", "Storage_Streams", "UI", "Win32_System_WinRT",
+] }
+windows-future = "0.2.1"
+blake3 = { version = "1", features = ["pure"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }

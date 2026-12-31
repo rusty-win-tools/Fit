@@ -63,6 +63,23 @@ or unsaved changes. Review the list and use **Open inputs in this view** to send
 it through the normal drop handler. Existing format and item limits still apply.
 Removing a workset never removes source files.
 
+## WinUI 3 preview
+
+The optional WinUI 3 interface uses a local Rust engine. It stores its own settings
+and Worksets under `%LOCALAPPDATA%\Rusty\Fit.WinUI`. The release downloads
+still use the original interface; some features and shortcuts differ.
+
+From the repository root, with the .NET 10 SDK, Windows App Runtime 2, stable Rust
+for MSVC, Visual C++ tools and the Windows SDK:
+
+```powershell
+dotnet build .\winui\RustyFit.csproj -c Release -r win-x64
+cargo test --locked --release --manifest-path .\winui\engine\Cargo.toml
+```
+
+Open `RustyFit.exe` in the build output. Keep `rusty-fit-engine.exe` and
+the other output files beside it. Press **Ctrl+Alt+J** for Worksets and help.
+
 ## Build and test
 
 Use stable Rust for Windows MSVC, Visual Studio C++ Build Tools and the Windows SDK. The UI is vendored; Cargo resolves the Rust libraries, including `image`, `lopdf`, `windows`, `rfd` and `tempfile`. Tests generate local fixtures and exercise the Windows PDF and media services.
