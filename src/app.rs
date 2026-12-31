@@ -697,9 +697,9 @@ impl Fit {
         }
         let Some(data) = current else { return };
         let height = (bottom - ui.next_widget_position().y - 243.).max(170.);
-        ui.columns(2, |columns| {
+        p::card_row(ui, t, 2, |columns| {
             let mut column = |ui: &mut Ui, label: &str, view: Option<&View>, bytes: Option<u64>| {
-                p::panel(ui, t, |ui| {
+                ui.scope(|ui| {
                     ui.horizontal(|ui| {
                         ui.label(p::section(label));
                         if let Some(n) = bytes {
@@ -721,13 +721,13 @@ impl Fit {
                 });
             };
             column(
-                &mut columns[0],
+                columns[0],
                 "Original",
                 Some(&data.original),
                 Some(item.before),
             );
             column(
-                &mut columns[1],
+                columns[1],
                 "Fitted",
                 data.fitted.as_ref(),
                 item.saved.as_ref().map(|copy| copy.after),
