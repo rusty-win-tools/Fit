@@ -19,16 +19,20 @@ public sealed partial class MainWindow
         [("100", 1), ("250", 1), ("1", 2), ("5", 2), ("10", 2), ("25", 2)];
     private readonly ComboBox preset = new() { ItemsSource = new[] { "100 KiB", "250 KiB", "1 MB", "5 MB", "10 MB", "25 MB", "Custom" },
         SelectedIndex = 2, Header = "Per-file limit", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox units = new() { ItemsSource = new[] { "bytes", "KiB", "MB" }, SelectedIndex = 2, Width = 94 };
-    private readonly TextBox amount = new() { Text = "1", MaxLength = 32, Width = 112 };
+    private readonly ComboBox units = new() { ItemsSource = new[] { "bytes", "KiB", "MB" }, SelectedIndex = 2, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox amount = new() { Text = "1", MaxLength = 32, MinWidth = 0 };
     private readonly TextBlock bytes = Note("1,000,000 bytes per file");
     private readonly TextBlock destination = Note("Beside each original");
     private readonly CheckBox flatten = new() { Content = "Allow PDF image pages", IsChecked = false };
     private readonly ListView files = new() { SelectionMode = ListViewSelectionMode.Single };
-    private readonly List<TextBlock> rowStates = [];
-    private readonly TextBlock listTitle = Heading("Add files to begin");
-    private readonly TextBlock detail = Note("Choose photos, PDFs or videos. Processing stays on this PC.");
-    private readonly Image thumbnail = new() { Width = 108, Height = 90, Stretch = Stretch.Uniform };
+    private readonly List<(TextBlock State, TextBlock Output, TextBlock Saved)> rowStates = [];
+    private readonly Grid activeQueue = new() { Visibility = Visibility.Collapsed };
+    private readonly Border queueEmpty = RustyUi.Empty("\uE8FD", "Drop files to fit",
+        "Add up to 128 local photos, PDFs or videos. Choose a limit for each file, then review the batch before saving new copies.");
+    private readonly Border filePaths = new() { Visibility = Visibility.Collapsed };
+    private readonly TextBlock listTitle = Heading("");
+    private readonly TextBlock detail = Note("");
+    private readonly Image thumbnail = new() { Width = 92, Height = 76, Stretch = Stretch.Uniform };
     private readonly TextBlock originalPath = Note("");
     private readonly TextBlock outputPath = Note("");
     private readonly ProgressRing working = new() { IsActive = false, Width = 22, Height = 22 };
@@ -36,6 +40,9 @@ public sealed partial class MainWindow
     private readonly Button stop = new() { Content = "Cancel", Visibility = Visibility.Collapsed };
     private readonly ContentControl queueBody = StretchContent();
     private readonly ContentControl compareBody = StretchContent();
+    private readonly Grid compareFiles = new() { Visibility = Visibility.Collapsed };
+    private readonly Border compareEmpty = RustyUi.Empty("\uE8AF", "Select a file in Queue",
+        "Drop a file here to add it to the queue. Save a fitted copy to compare both versions at the same zoom.");
     private readonly TextBlock compareTitle = Label("Add files in Queue.");
     private readonly NumberBox page = new() { Minimum = 1, Maximum = 1, Value = 1, Width = 120, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
     private readonly Slider position = new() { Minimum = 0, Maximum = 99, Value = 50, StepFrequency = 1, Width = 178 };
@@ -53,11 +60,11 @@ public sealed partial class MainWindow
     private static TextBlock Note(string text) => new() { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
     private static ContentControl StretchContent() => new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
 
-    private static StackPanel Bar(params UIElement[] items)
+    private static Border Section(params UIElement[] items)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var panel = new StackPanel { Spacing = 8 };
         foreach (var item in items) panel.Children.Add(item);
-        return panel;
+        return Card(panel);
     }
 
     private static Grid Vertical(FrameworkElement title, FrameworkElement body, FrameworkElement footer)
@@ -74,15 +81,57 @@ public sealed partial class MainWindow
         return grid;
     }
 
-    private static Grid Split(FrameworkElement first, FrameworkElement second, double? rail = null)
+    private static Grid Split(FrameworkElement first, FrameworkElement second, bool settings = false)
     {
-        var grid = new Grid { ColumnSpacing = 14 };
+        var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = rail is double w ? new GridLength(w) : new GridLength(1, GridUnitType.Star) });
-        Grid.SetColumn(second, 1);
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.RowDefinitions.Add(new RowDefinition());
+        grid.RowDefinitions.Add(new RowDefinition());
         grid.Children.Add(first);
         grid.Children.Add(second);
+        void Fit()
+        {
+            bool show = second.Visibility == Visibility.Visible;
+            bool stack = show && grid.ActualWidth < 680 && (settings || grid.ActualHeight > grid.ActualWidth);
+            grid.ColumnSpacing = show && !stack ? 12 : 0;
+            grid.RowSpacing = stack ? 12 : 0;
+            Grid.SetRow(second, stack ? 1 : 0);
+            Grid.SetColumn(second, stack ? 0 : 1);
+            grid.ColumnDefinitions[1].Width = stack || !show ? new GridLength(0) :
+                settings ? new GridLength(Math.Clamp(grid.ActualWidth * .31, 276, 324)) : new GridLength(1, GridUnitType.Star);
+            grid.RowDefinitions[1].Height = stack ? new GridLength(settings ? .65 : 1, GridUnitType.Star) : new GridLength(0);
+        }
+        Fit();
+        second.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => Fit());
+        grid.SizeChanged += (_, _) => Fit();
         return grid;
+    }
+
+    private static Grid QueueColumns(FrameworkElement file, TextBlock before, TextBlock after, TextBlock saved, bool header = false)
+    {
+        var row = RustyUi.Cells((file, 2.4), (before, 1.65), (after, 1.65), (saved, 1));
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.SizeChanged += (_, e) =>
+        {
+            bool compact = e.NewSize.Width < 515;
+            row.ColumnDefinitions[0].Width = compact ? new GridLength(0) : new GridLength(2.4, GridUnitType.Star);
+            Grid.SetColumnSpan(file, compact ? 4 : 1);
+            file.Visibility = ShowIf(!compact || !header);
+            Grid.SetRow(before, compact && !header ? 1 : 0);
+            Grid.SetRow(after, Grid.GetRow(before));
+            Grid.SetRow(saved, Grid.GetRow(before));
+        };
+        return row;
+    }
+
+    private void ShowRow(int index, string state, ulong? size)
+    {
+        var cells = rowStates[index];
+        cells.State.Text = state;
+        cells.Output.Text = size?.ToString("N0") ?? "—";
+        cells.Saved.Text = size is ulong after ? Reduction(rows[index].Before, after) : "—";
     }
 
     private async Task RunAsync(Func<Task> action)
@@ -140,31 +189,58 @@ public sealed partial class MainWindow
             await ShowLimitAsync();
         });
         var beside = Command("Reset", () => { folder = null; destination.Text = "Beside each original"; return ShowLimitAsync(); });
-        var rail = new StackPanel { Spacing = 10, Children =
+        ToolTipService.SetToolTip(beside, "Save beside each original");
+        filePaths.Child = Section(Heading("Original"), originalPath, Heading("Last copy"), outputPath, relayButton);
+        var rail = new StackPanel { Spacing = 12, Children =
         {
-            Heading("Upload limit"), preset, Bar(amount, units), bytes,
-            Note("KiB = 1,024 bytes. MB = 1,000,000 bytes. Use a decimal point. Fractional bytes round down."),
-            Heading("Save to"), destination, Bar(browse, beside),
-            Heading("PDF settings"), flatten, Note("Fallback only. Image pages lose searchable text, forms and links. Rewriting a PDF invalidates digital signatures."),
-            Heading("Original"), originalPath, Heading("Last copy"), outputPath, relayButton
+            Section(preset, RustyUi.Cells((amount, 1.3), (units, 1)), RustyUi.Inset(bytes),
+                Note("KiB = 1,024 bytes. MB = 1,000,000 bytes. Use a decimal point. Fractional bytes round down.")),
+            Section(Heading("Save to"), destination, RustyUi.Toolbar(browse, beside)),
+            Section(Heading("PDF settings"), flatten, Note("Fallback only. Image pages lose searchable text, forms and links. Rewriting a PDF invalidates digital signatures.")),
+            filePaths
         }};
         var remove = Command("Remove", () => RemoveAsync(selected));
         var clear = Command("Clear list", async () => await UpdateAsync(await CallAsync(new { op = "clear" }), -1));
+        ToolTipService.SetToolTip(remove, "Remove the selected row (Delete)");
         listTitle.TextTrimming = TextTrimming.CharacterEllipsis;
-        var table = Row(Caption(""), listTitle, Bar(remove, clear));
+        var columns = RustyUi.Inset(QueueColumns(Caption("File"), RustyUi.Cell("Original (B)", true, true),
+            RustyUi.Cell("Copy (B)", true, true), RustyUi.Cell("Saved", true, true), header: true));
+        columns.Padding = new Thickness(10, 5, 14, 5);
+        var table = new StackPanel { Spacing = 8, Children =
+        {
+            Row(new FontIcon { Glyph = "\uE8FD", FontSize = 16 }, listTitle, RustyUi.Toolbar(remove, clear)), columns
+        }};
         var compare = new Button { Content = "Compare" };
         compare.Click += (_, _) => GoTo(1);
-        var selection = Card(Row(thumbnail, new ScrollViewer { Content = detail, MaxHeight = 120 },
-            new StackPanel { Spacing = 6, Children = { compare, showSelected } }));
+        var description = new ScrollViewer { Content = detail, MaxHeight = 88 };
+        var commands = new StackPanel { Spacing = 6, Children = { compare, showSelected } };
+        var selection = RustyUi.Inset(Row(thumbnail, description, commands));
+        activeQueue.SizeChanged += (_, e) =>
+        {
+            bool compact = e.NewSize.Height < 322;
+            thumbnail.Visibility = ShowIf(!compact);
+            description.MaxHeight = compact ? 42 : 88;
+            commands.Orientation = compact ? Orientation.Horizontal : Orientation.Vertical;
+            selection.Padding = compact ? new Thickness(6) : new Thickness(12, 10, 12, 10);
+        };
         files.SelectionChanged += async (_, _) =>
         {
             if (busy || files.SelectedIndex < 0) return;
             await GuardAsync(() => RunAsync(() => SelectAsync(files.SelectedIndex)));
         };
         files.DoubleTapped += (_, _) => { if (!busy && SelectedFile != null) GoTo(1); };
-        queueBody.Content = Split(Vertical(table, Card(files), selection), new ScrollViewer { Content = Card(rail) }, 275);
+        var list = Card(Vertical(table, files, selection));
+        list.Padding = new Thickness(12);
+        activeQueue.Children.Add(list);
+        queueEmpty.MaxWidth = 460;
+        queueEmpty.VerticalAlignment = VerticalAlignment.Center;
+        var workspace = new Grid { Children = { queueEmpty, activeQueue } };
+        queueBody.Content = Split(workspace, new ScrollViewer { Content = rail, Padding = new Thickness(0, 0, 6, 0) }, settings: true);
         stop.Click += (_, _) => cancel = true;
+        ToolTipService.SetToolTip(stop, "Stop after the current operation (Esc)");
         progress.VerticalAlignment = VerticalAlignment.Center;
+        progress.TextWrapping = TextWrapping.Wrap;
+        progress.TextTrimming = TextTrimming.None;
         var body = new Grid { RowSpacing = 8 };
         body.RowDefinitions.Add(new RowDefinition());
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -172,8 +248,11 @@ public sealed partial class MainWindow
         Grid.SetRow(status, 1);
         body.Children.Add(queueBody);
         body.Children.Add(status);
+        var add = Command("Add files", AddAsync);
+        ToolTipService.SetToolTip(add, "Add files (Ctrl+O)");
+        ToolTipService.SetToolTip(fitQueue, "Review pending files before saving (Ctrl+Enter)");
         AddPage("Queue", "\uE8FD", body, () => { compareVisible = false; return Task.CompletedTask; },
-            Bar(Command("Add files", AddAsync), fitSelected, fitQueue));
+            RustyUi.Toolbar(add, fitSelected, fitQueue));
         BuildCompare();
         BuildGuide();
     }
@@ -197,8 +276,8 @@ public sealed partial class MainWindow
                     bool needsFit = file.Error != null || file.Output == null || file.Target != target ||
                         !string.Equals(Path.GetDirectoryName(file.Output), folder ?? Path.GetDirectoryName(file.Path), StringComparison.OrdinalIgnoreCase);
                     if (needsFit) pending++;
-                    rowStates[i].Text = file.Error != null ? "Failed" : file.After is ulong saved
-                        ? $"{(needsFit ? "New target" : "Saved")} · {saved:N0} B · {Reduction(file)}"
+                    rowStates[i].State.Text = file.Error != null ? "Failed" : file.After.HasValue
+                        ? needsFit ? "New target" : "Saved"
                         : file.Before <= target ? "Fits as is" : "Ready";
                 }
                 if (rows.Length > 0) bytes.Text += $"\n{pending} of {rows.Length} pending";
@@ -259,20 +338,28 @@ public sealed partial class MainWindow
         rows = result.GetProperty("rows").Deserialize<FileRow[]>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
         files.Items.Clear();
         rowStates.Clear();
+        activeQueue.Visibility = filePaths.Visibility = ShowIf(rows.Length > 0);
+        queueEmpty.Visibility = ShowIf(rows.Length == 0);
         for (int i = 0; i < rows.Length; i++)
         {
             var file = rows[i];
-            var title = Label(file.Name);
-            var state = Caption(file.Error != null ? "Failed" : file.After is ulong size ? $"Saved · {size:N0} B · {Reduction(file)}" : "Ready");
-            rowStates.Add(state);
-            var line = Row(new FontIcon { Glyph = file.Kind switch { "Pdf" => "\uEA90", "Video" => "\uE714", _ => "\uEB9F" }, FontSize = 16 },
-                new StackPanel { Children = { title, Caption($"{file.Kind ?? "Unsupported"} · {file.Before:N0} bytes") } }, state);
-            var item = new ListViewItem { Content = line, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            var state = RustyUi.Cell("", muted: true);
+            var output = RustyUi.Cell("", true);
+            var saved = RustyUi.Cell("", true);
+            rowStates.Add((state, output, saved));
+            ShowRow(i, file.Error != null ? "Failed" : file.After.HasValue ? "Saved" : "Ready", file.After);
+            var name = new StackPanel { Spacing = 2, Children =
+            {
+                RustyUi.Cell(file.Name), RustyUi.Toolbar(Caption(file.Kind ?? "Unsupported"), state)
+            }};
+            var line = QueueColumns(name, RustyUi.Cell($"{file.Before:N0}", true), output, saved);
+            var item = new ListViewItem { Style = StyleFor("ResultItem"), Padding = new Thickness(10, 5, 14, 5), Content = line };
             item.ContextFlyout = FileMenu(i);
             ToolTipService.SetToolTip(item, file.Path);
             files.Items.Add(item);
         }
-        listTitle.Text = rows.Length == 0 ? "Drop files to begin" : $"{rows.Length} files · {rows.Count(f => f.Output != null)} saved · {rows.Count(f => f.Error != null)} failed";
+        listTitle.Text = $"{rows.Length} files · {rows.Count(f => f.Output != null)} saved · {rows.Count(f => f.Error != null)} failed";
+        ToolTipService.SetToolTip(listTitle, listTitle.Text);
         relayButton.IsEnabled = rows.Any(f => f.Output != null);
         var summary = result.GetProperty("summary").GetString();
         progress.Text = string.IsNullOrWhiteSpace(summary) ? "Original files are never replaced." : summary;
@@ -309,6 +396,7 @@ public sealed partial class MainWindow
         outputPath.Text = SelectedFile?.Output ?? "No copy yet";
         copy.IsEnabled = showCopy.IsEnabled = relayCopy.IsEnabled = SelectedFile?.Output != null;
         fitSelected.Content = SelectedFile?.Error != null ? "Retry" : "Fit selected";
+        showSelected.Content = SelectedFile?.Output != null ? "Show copy" : "Show file";
         showSelected.IsEnabled = SelectedFile != null;
         if (SelectedFile is not FileRow file)
         {
@@ -354,11 +442,14 @@ public sealed partial class MainWindow
             if (result.TryGetProperty("fraction", out var value)) queueProgress.Value = value.GetDouble();
             if (result.TryGetProperty("completed", out var completed))
                 foreach (var row in completed.EnumerateArray())
-                    rowStates[row[0].GetInt32()].Text = row[1].ValueKind == JsonValueKind.Number
-                        ? $"Saved · {row[1].GetUInt64():N0} bytes" : "Failed";
+                {
+                    int index = row[0].GetInt32();
+                    if (row[1].ValueKind == JsonValueKind.Number) ShowRow(index, "Saved", row[1].GetUInt64());
+                    else ShowRow(index, "Failed", rows[index].After);
+                }
             if (result.TryGetProperty("index", out var active) && active.ValueKind == JsonValueKind.Number)
             {
-                rowStates[active.GetInt32()].Text = "Working…";
+                rowStates[active.GetInt32()].State.Text = "Working…";
                 files.ScrollIntoView(files.Items[active.GetInt32()]);
             }
             await Task.Delay(140);
@@ -373,14 +464,21 @@ public sealed partial class MainWindow
         public readonly ScrollViewer View = new() { ZoomMode = ZoomMode.Enabled, MinZoomFactor = 1, MaxZoomFactor = 10,
             HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
         public readonly TextBlock Description = Note("");
+        public readonly TextBlock Size = RustyUi.Cell("", true);
         public Border Body { get; }
 
         public Viewer(string title)
         {
             AutomationProperties.SetName(Image, title);
+            AutomationProperties.SetName(View, title + ", linked zoom");
             View.Content = Image;
             View.SizeChanged += (_, _) => { Image.Width = View.ActualWidth; Image.Height = View.ActualHeight; };
-            Body = Card(Vertical(Heading(title), View, new ScrollViewer { Content = Description, MaxHeight = 100 }));
+            var preview = RustyUi.Inset(View);
+            preview.Padding = new Thickness(0);
+            var text = new ScrollViewer { Content = Description, Height = 56 };
+            Body = Card(Vertical(RustyUi.Cells((Heading(title), 1), (Size, 1.3)), preview, text));
+            Body.Padding = new Thickness(12);
+            Body.SizeChanged += (_, e) => text.Height = e.NewSize.Height < 264 ? 32 : 56;
         }
     }
 
@@ -388,11 +486,12 @@ public sealed partial class MainWindow
     {
         void Sync(ScrollViewer from, ScrollViewer to)
         {
-            if (syncing || !compareVisible || to.ActualWidth == 0) return;
+            if (syncing || !compareVisible) return;
             syncing = true;
             try
             {
                 if (Math.Abs(zoomLevel.Value - from.ZoomFactor) > .01) zoomLevel.Value = from.ZoomFactor;
+                if (fitted.Body.Visibility != Visibility.Visible || to.ActualWidth == 0) return;
                 if (Math.Abs(from.HorizontalOffset - to.HorizontalOffset) < 1 && Math.Abs(from.VerticalOffset - to.VerticalOffset) < 1 &&
                     Math.Abs(from.ZoomFactor - to.ZoomFactor) < .001) return;
                 to.ChangeView(from.HorizontalOffset, from.VerticalOffset, from.ZoomFactor, true);
@@ -409,7 +508,7 @@ public sealed partial class MainWindow
             if (!syncing && Math.Abs(zoomLevel.Value - original.View.ZoomFactor) > .01)
                 original.View.ChangeView(null, null, (float)zoomLevel.Value, true);
         };
-        var zoom = new Button { Content = "Reset" };
+        var zoom = new Button { Content = "Reset zoom" };
         zoom.Click += (_, _) => original.View.ChangeView(0, 0, 1);
         Button Step(string text, int delta) => Command(text, () => rows.Length == 0 ? Task.CompletedTask :
             SelectAsync(Math.Clamp(selected + delta, 0, rows.Length - 1)));
@@ -427,17 +526,26 @@ public sealed partial class MainWindow
             }
             return Task.CompletedTask;
         });
+        compareTitle.TextAlignment = TextAlignment.Center;
         var top = Row(Step("Previous", -1), compareTitle, Step("Next", 1));
-        var footer = new StackPanel { Spacing = 6, Children = {
-            compareSavings, quotaUse, Row(Bar(sampleTitle, page, position, viewSample), Caption(""), Bar(showCopy, relayCopy, copy))
+        var samples = RustyUi.Toolbar(sampleTitle, page, position, viewSample);
+        var actions = RustyUi.Toolbar(showCopy, relayCopy, copy);
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        var footer = new StackPanel { Spacing = 8, Children =
+        {
+            new ScrollViewer { Content = compareSavings, MaxHeight = 72 }, quotaUse, RustyUi.Pair(samples, actions, 698)
         }};
-        compareBody.Content = Vertical(top, Split(original.Body, fitted.Body), footer);
+        compareFiles.Children.Add(Vertical(top, Split(original.Body, fitted.Body), footer));
+        compareEmpty.MaxWidth = 470;
+        compareEmpty.VerticalAlignment = VerticalAlignment.Center;
+        compareBody.Content = new Grid { Children = { compareFiles, compareEmpty } };
         AddPage("Compare", "\uE8AF", compareBody, async () =>
         {
             compareVisible = true;
             if (busy) { Notify("Return to Queue to see progress or cancel."); return; }
             await RunAsync(CompareAsync);
-        }, Bar(ActionButton("Queue", () => { GoTo(0); return Task.CompletedTask; }), zoomLevel, zoom, Command("Fit selected", () => FitAsync(true), true)));
+        }, RustyUi.Toolbar(ActionButton("Queue", () => { GoTo(0); return Task.CompletedTask; }), zoomLevel, zoom,
+            Command("Fit selected", () => FitAsync(true), true)));
     }
 
     private async Task CompareAsync()
@@ -450,38 +558,51 @@ public sealed partial class MainWindow
             {
                 viewer.Image.Source = null;
                 viewer.View.ChangeView(0, 0, 1, true);
-                viewer.Description.Text = "Choose files in Queue.";
+                viewer.Size.Text = viewer.Description.Text = "";
             }
             var file = SelectedFile;
+            compareEmpty.Visibility = ShowIf(file == null);
+            compareFiles.Visibility = ShowIf(file != null);
+            fitted.Body.Visibility = ShowIf(file?.Output != null);
             quotaUse.Visibility = ShowIf(file?.After != null);
-            compareSavings.Text = "";
+            compareSavings.Text = file?.Error ?? "Choose Fit selected to create a copy for comparison.";
             if (file is { After: ulong after, Target: ulong target })
             {
                 quotaUse.Value = (double)after / target;
-                compareSavings.Text = $"{Reduction(file)} saved · {target - after:N0} bytes below the limit · {file.Details}";
+                ToolTipService.SetToolTip(quotaUse, $"{quotaUse.Value:P1} of the saved limit used");
+                compareSavings.Text = $"{Reduction(file.Before, after)} saved · {target - after:N0} bytes below the {target:N0}-byte limit · {file.Details}";
             }
-            compareTitle.Text = file?.Name ?? "No file selected";
+            compareTitle.Text = file == null ? "" : $"{selected + 1}/{rows.Length} · {file.Name}";
+            ToolTipService.SetToolTip(compareTitle, file?.Path);
             page.Visibility = ShowIf(file?.Kind == "Pdf");
             position.Visibility = ShowIf(file?.Kind == "Video");
             viewSample.Visibility = ShowIf(file?.Kind is "Video" or "Pdf");
-            sampleTitle.Text = file?.Kind switch { "Video" => $"{position.Value:0}%", "Pdf" => $"Page (of {page.Maximum:0})", _ => "Drag to pan both views." };
+            sampleTitle.Text = file?.Kind switch
+            {
+                "Video" => $"{position.Value:0}%",
+                "Pdf" => $"Page (of {page.Maximum:0})",
+                _ => file?.Output == null ? "Double-click to zoom." : "Drag to pan both views."
+            };
             if (file == null) return;
             async Task Draw(Viewer viewer, bool saved)
             {
                 viewer.Description.Text = "Loading…";
+                viewer.Size.Text = $"{(saved ? file.After : file.Before):N0} bytes";
                 try
                 {
                     var data = await PreviewAsync(saved);
                     viewer.Image.Source = await BitmapAsync(data);
-                    if (!saved && file.Kind == "Pdf") page.Maximum = data.GetProperty("pages").GetUInt32();
-                    viewer.Description.Text = $"{data.GetProperty("description").GetString()} · {(saved ? file.After : file.Before):N0} bytes";
-                    if (saved) viewer.Description.Text += $"\n{file.Details}\n{file.Output}";
+                    if (!saved && file.Kind == "Pdf")
+                    {
+                        page.Maximum = data.GetProperty("pages").GetUInt32();
+                        sampleTitle.Text = $"Page (of {page.Maximum:0})";
+                    }
+                    viewer.Description.Text = $"{data.GetProperty("description").GetString()}\n{(saved ? file.Output : file.Path)}";
                 }
                 catch (PreviewException error) { viewer.Description.Text = error.Message; }
             }
             await Draw(original, false);
             if (file.Output != null) await Draw(fitted, true);
-            else fitted.Description.Text = file.Error ?? "Choose Fit selected to make a new copy.";
         }
         finally { syncing = false; }
     }

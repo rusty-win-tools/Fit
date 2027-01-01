@@ -1,5 +1,10 @@
 <p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Fit: Fit images, PDFs and videos to an upload limit"></p>
 <h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Fit</h1>
+<p align="center">
+  <a href="https://github.com/rusty-win-tools/Fit/actions/workflows/windows.yml"><img src="https://github.com/rusty-win-tools/Fit/actions/workflows/windows.yml/badge.svg?branch=main" alt="Windows CI and release"></a>
+  <a href="https://github.com/rusty-win-tools/Fit/actions/workflows/security.yml"><img src="https://github.com/rusty-win-tools/Fit/actions/workflows/security.yml/badge.svg?branch=main" alt="Repository security"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 <p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#fit-a-batch">Fit a batch</a> &middot; <a href="#sharing-and-privacy">Privacy</a> &middot; <a href="#build-and-test">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Fit/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Make smaller copies of photos, PDFs and videos for a file-size limit. Fit is a native Windows app. It measures the encoded files before saving and never replaces an original or an earlier copy.
@@ -14,12 +19,12 @@ Choose the download that matches **Settings > System > About > System type**. No
 | Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Fit/releases/latest/download/Fit-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Fit/releases/latest/download/Fit-windows-arm64.zip) |
 
 - **Installer:** Close the app before updating. Run the MSI, then open **Rusty Fit** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
-- **Portable:** Extract the ZIP to a folder and run `Fit.exe`. No setup is required.
+- **Portable:** Extract the **entire ZIP** into a new folder and run `Fit.exe`. Keep `rusty-fit-engine.exe`, the runtime, resources and subfolders together.
 
-The [latest release](https://github.com/rusty-win-tools/Fit/releases/latest) includes standalone executables and checksums.
-To verify an MSI, ZIP or EXE, open PowerShell in your download folder and run
-`Get-FileHash .\Fit-windows-x64.msi -Algorithm SHA256`, replacing the filename with yours.
-Compare the hash with the entry for that filename in `SHA256SUMS.txt` from the same release.
+Both formats contain the WinUI 3 app, its local Rust engine, .NET and the Windows App SDK.
+`Fit.exe` alone is not a portable copy. To check the download in PowerShell, run
+`Get-FileHash .\Fit-windows-x64.msi -Algorithm SHA256`, replacing the filename with your MSI or ZIP.
+Compare the hash with the entry in [SHA256SUMS.txt](https://github.com/rusty-win-tools/Fit/releases/latest/download/SHA256SUMS.txt) from the same release.
 
 ## Fit a batch
 
@@ -43,9 +48,9 @@ Fit tries multiple settings, keeping a completed result within the cap. It does 
 
 ## Sharing and privacy
 
-**Open in Relay…** lets you check exactly which saved copies to queue. Fit suggests `%LOCALAPPDATA%\Rusty\apps\Relay\Relay.exe` or the adjacent Hub install when present. You can browse to another trusted `Relay.exe`. Confirm the path and selections before launching. Only checked output paths are passed as individual arguments; sending still requires a separate action in Relay. The location is remembered only until Fit closes. Use **Show in Explorer** without Relay.
+**Open in Relay…** lets you check exactly which saved copies to queue. Fit suggests the WinUI Hub copy under `%LOCALAPPDATA%\Rusty\Hub.WinUI\Rusty\apps`, a neighboring Hub install, or the classic Hub copy. You can browse to another trusted `Relay.exe`. Confirm the path and selections before launching. Only checked output paths are passed as individual arguments; sending still requires a separate action in Relay. The location is remembered only until Fit closes. Use **Show in Explorer** without Relay.
 
-Fit processes files locally and does not upload them. Queue state, previews and file paths are not saved as a history. The shared Windows UI stores appearance settings and a session lock under `%LOCALAPPDATA%\Fit`. Encoding uses working files beside the destination, so allow extra disk space. A forced shutdown can leave `.fit-…` working files. Cloud-synced or network folders follow their own storage policies.
+Fit processes files locally and does not upload them. Queue state, previews and file paths are not saved as a history. The shared Windows UI stores appearance settings and a session lock under `%LOCALAPPDATA%\Rusty\Fit.WinUI`. Encoding uses working files beside the destination, so allow extra disk space. A forced shutdown can leave `.fit-…` working files. Cloud-synced or network folders follow their own storage policies.
 
 ## Worksets and offline guide
 
@@ -63,22 +68,27 @@ or unsaved changes. Review the list and use **Open inputs in this view** to send
 it through the normal drop handler. Existing format and item limits still apply.
 Removing a workset never removes source files.
 
-## WinUI 3 preview
+## WinUI 3 and local builds
 
-The optional WinUI 3 interface uses a local Rust engine. It stores its own settings
-and Worksets under `%LOCALAPPDATA%\Rusty\Fit.WinUI`. The release downloads
-still use the original interface; some features and shortcuts differ.
+The Windows downloads use WinUI 3 and a local Rust engine. Settings and
+Worksets live in `%LOCALAPPDATA%\Rusty\Fit.WinUI`, separate from the classic app.
 
-From the repository root, with the .NET 10 SDK, Windows App Runtime 2, stable Rust
+For a framework-dependent build, use the .NET 10 SDK, Windows App Runtime 2, stable Rust
 for MSVC, Visual C++ tools and the Windows SDK:
 
 ```powershell
-dotnet build .\winui\RustyFit.csproj -c Release -r win-x64
+dotnet build .\winui\RustyFit.csproj -c Release -r win-x64 -p:Platform=x64
 cargo test --locked --release --manifest-path .\winui\engine\Cargo.toml
 ```
 
-Open `RustyFit.exe` in the build output. Keep `rusty-fit-engine.exe` and
+Open `Fit.exe` in the build output. Keep `rusty-fit-engine.exe` and
 the other output files beside it. Press **Ctrl+Alt+J** for Worksets and help.
+
+For a self-contained build, run `.\release.ps1` from the repository root.
+It checks the Rust engine, publishes the WinUI project and verifies the ZIP
+under `dist`. The root Cargo project also contains the classic interface.
+GitHub Actions builds x64 and ARM64, checks the installers against the ZIPs,
+and publishes both formats and checksums only for the PR merge at the tip of `main`.
 
 ## Build and test
 
@@ -94,7 +104,7 @@ For an ARM64 package use `.\release.ps1 -Architecture arm64` with the correspond
 
 ### Build the Windows installer
 
-From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+From the repository root in PowerShell 7.3 or later, with the .NET 10 SDK:
 
 ```powershell
 .\release.ps1 -Architecture x64
@@ -102,5 +112,5 @@ From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newe
 ```
 
 Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
-in a temporary folder and checks the packaged executable against the ZIP before writing
+in a temporary folder and checks every installed file against the ZIP before writing
 the MSI to `dist`.

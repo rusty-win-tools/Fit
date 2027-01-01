@@ -35,8 +35,8 @@ public sealed partial class MainWindow
         _ => "PNG or JPEG. JPEG fills transparent areas with white. Re-encoding can remove metadata."
     };
 
-    private static string Reduction(FileRow file) =>
-        file.After.HasValue && file.Before > 0 ? $"{1 - (double)file.After.Value / file.Before:P1}" : "";
+    private static string Reduction(ulong before, ulong after) =>
+        before > 0 ? $"{1 - (double)after / before:P1}" : "—";
 
     private void ConnectQueueInput()
     {
@@ -189,12 +189,14 @@ public sealed partial class MainWindow
         if (choices.Length == 0) { Notify("Fit and save a copy first."); return; }
         string? executable = relayLocation ?? (await CallAsync(new { op = "locate_relay" })).GetProperty("path").GetString();
         var location = Note(executable ?? "Choose a trusted local Relay.exe or RustyRelay.exe.");
-        var trust = new CheckBox { Content = "I trust the Relay application shown here." };
+        var statement = Note("I trust the Relay application shown here.");
+        statement.IsTextSelectionEnabled = false;
+        var trust = new CheckBox { Content = statement };
         var list = new StackPanel { Spacing = 6 };
         var checks = new List<(CheckBox Box, int Index)>();
         var dialog = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, Title = "Open fitted copies in Relay?", PrimaryButtonText = "Open in Relay",
+            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = "Open fitted copies in Relay?", PrimaryButtonText = "Open in Relay",
             CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
         };
         int[] Checked() => checks.Where(c => c.Box.IsChecked == true).Select(c => c.Index).ToArray();
@@ -207,10 +209,12 @@ public sealed partial class MainWindow
         foreach (int index in choices)
         {
             var file = rows[index];
-            var label = Note($"{file.Output}\n{file.After:N0} bytes");
+            var label = Note(file.Output ?? "");
             label.IsTextSelectionEnabled = false;
-            var box = new CheckBox { Content = label, IsChecked = only == index || selected == index,
+            var box = new CheckBox { Content = RustyUi.Cells((label, 2.4), (RustyUi.Cell($"{file.After:N0} B", true), 1)),
+                IsChecked = only == index || selected == index, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetName(box, $"{file.Output}, {file.After:N0} bytes");
             box.Checked += (_, _) => Update();
             box.Unchecked += (_, _) => Update();
             checks.Add((box, index));
@@ -225,11 +229,12 @@ public sealed partial class MainWindow
         });
         trust.Checked += (_, _) => Update();
         trust.Unchecked += (_, _) => Update();
-        dialog.Content = new StackPanel { Spacing = 10, Children =
+        dialog.Content = new ScrollViewer { MaxHeight = 440, Content = new StackPanel { Spacing = 10, Children =
         {
             Note("Only checked copies (up to 64) will be queued. You still need to choose Send inside Relay."),
-            new ScrollViewer { Content = list, MaxHeight = 185 }, location, browse, trust
-        }};
+            RustyUi.Inset(new ScrollViewer { Content = list, MaxHeight = 185 }),
+            Heading("Relay application"), location, browse, trust
+        }}};
         Update();
         hostDialog = true;
         try
@@ -254,15 +259,24 @@ public sealed partial class MainWindow
 
     private void BuildGuide()
     {
-        var body = new StackPanel { Spacing = 12 };
-        void Section(string title, string text) => body.Children.Add(Card(new StackPanel
-            { Spacing = 6, Children = { Heading(title), Note(text) } }));
-        Section("One limit per file", "Drop up to 128 files or use Ctrl+O. Set whole bytes, KiB (1,024 bytes) or MB (1,000,000 bytes). KiB and MB allow up to ten decimals; fractional bytes round down. Ctrl+Enter reviews the pending queue. Esc cancels it. Delete removes a row, never the original.");
-        Section("Measured copies, never replacements", "Already-small files are copied with their metadata. Every saved copy is measured and must fit. Change the limit or folder to fit the queue again. Fit selected always creates another copy. Double-click to compare, or right-click for actions.");
-        Section("Photos", "Still JPEG, PNG, BMP or WebP up to 256 MiB and 64 megapixels. Non-JPEG images try lossless PNG first. JPEG quality and resolution can be reduced. Transparency is filled white and metadata can be lost.");
-        Section("PDFs", "Choose a PDF up to 512 MiB. Fit first tries to repack streams in files up to 128 MiB. Optional image pages lose text, links, forms, accessibility and attachments. Any rewrite invalidates digital signatures.");
-        Section("Videos", "Choose a supported video up to 32 GiB. Windows codecs encode H.264 MP4 with AAC if audio is present. Extra tracks, HDR, metadata or subtitles can be lost. Codec availability depends on your PC.");
-        Section("Sharing", "Open in Relay checks that saved copies still match the fitted files. Confirm the output paths and your trusted local application. The path to Relay is remembered only until Fit closes. Sending is a separate action in Relay.");
+        Grid Shortcut(string key, string action) => RustyUi.Cells((RustyUi.Badge(key), 1), (Note(action), 1.9));
+        var queue = Section(Heading("Queue shortcuts"), Shortcut("Ctrl+O", "Add up to 128 files"),
+            Shortcut("Ctrl+Enter", "Review pending files"), Shortcut("Esc", "Cancel or return to Queue"),
+            Shortcut("Delete", "Remove a row, not the file"), Note("Double-click to compare, or right-click for actions."));
+        var limit = Section(Heading("One limit per file"),
+            Note("Use whole bytes, KiB (1,024 bytes) or MB (1,000,000 bytes). KiB and MB allow up to ten decimals. Fractional bytes round down."),
+            Note("Already-small files are copied with metadata. Every copy is measured and must fit. Change the limit or folder to fit the queue again. Fit selected always creates another copy."));
+        Border Format(string name, string size, string notes) =>
+            Section(Row(Heading(name), new Grid(), RustyUi.Badge(size)), Note(notes));
+        var formats = RustyUi.Tiles(new[]
+        {
+            Format("Photos", "256 MiB", "Still JPEG, PNG, BMP or WebP up to 64 megapixels. Non-JPEG images try lossless PNG first. JPEG quality and resolution can be reduced. Transparency is filled white and metadata can be lost."),
+            Format("PDFs", "512 MiB", "Fit first tries to repack streams in files up to 128 MiB. Optional image pages lose text, links, forms, accessibility and attachments. Any rewrite invalidates digital signatures."),
+            Format("Videos", "32 GiB", "Windows codecs encode H.264 MP4 with AAC if audio is present. Extra tracks, HDR, metadata or subtitles can be lost. Codec availability depends on your PC.")
+        }, 228, 3);
+        var sharing = Section(Heading("Sharing"), Note("Open in Relay checks that saved copies still match the fitted files. Confirm the output paths and your trusted local application. The path to Relay is remembered only until Fit closes. Sending is a separate action in Relay."));
+        var body = new StackPanel { Spacing = 12, Padding = new Thickness(0, 0, 6, 0),
+            Children = { RustyUi.Pair(limit, queue, 665), formats, sharing } };
         forgetRelay.Click += (_, _) => { relayLocation = null; forgetRelay.IsEnabled = false; Notify("Relay location forgotten."); };
         AddPage("How it works", "\uE946", new ScrollViewer { Content = body },
             () => { compareVisible = false; return Task.CompletedTask; }, forgetRelay);

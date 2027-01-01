@@ -128,7 +128,8 @@ pub fn relay_executable(path: &Path) -> Result<()> {
 }
 
 pub fn suggest_relay(local: Option<&Path>, current: Option<&Path>) -> Option<PathBuf> {
-    let hub = local.map(|root| root.join("Rusty").join("apps"));
+    let hub = local.map(|root| root.join(r"Rusty\Hub.WinUI\Rusty\apps"));
+    let classic = local.map(|root| root.join(r"Rusty\apps"));
     let sibling = current
         .and_then(Path::parent)
         .filter(|dir| {
@@ -140,7 +141,7 @@ pub fn suggest_relay(local: Option<&Path>, current: Option<&Path>) -> Option<Pat
             dir.file_name()
                 .is_some_and(|n| n.eq_ignore_ascii_case("apps"))
         });
-    [hub.as_deref(), sibling]
+    [hub.as_deref(), sibling, classic.as_deref()]
         .into_iter()
         .flatten()
         .map(|dir| dir.join("Relay").join("Relay.exe"))
