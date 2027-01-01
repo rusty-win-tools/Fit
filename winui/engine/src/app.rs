@@ -569,6 +569,12 @@ mod tests {
             files::suggest_relay(Some(root.path()), None),
             Some(exe.clone())
         );
+        let winui = root
+            .path()
+            .join(r"Rusty\Hub.WinUI\Rusty\apps\Relay\Relay.exe");
+        fs::create_dir_all(winui.parent().unwrap())?;
+        fs::write(&winui, b"managed fixture")?;
+        assert_eq!(files::suggest_relay(Some(root.path()), None), Some(winui));
         let plan = json!({"op":"prepare_relay","executable":exe,"indices":[1]});
         assert!(engine.handle(&plan).is_err());
         engine.handle(&json!({"op":"start","settings":settings()}))?;
