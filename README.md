@@ -52,6 +52,13 @@ Fit tries multiple settings, keeping a completed result within the cap. It does 
 
 Fit processes files locally and does not upload them. Queue state, previews and file paths are not saved as a history. The shared Windows UI stores appearance settings and a session lock under `%LOCALAPPDATA%\Rusty\Fit.WinUI`. Encoding uses working files beside the destination, so allow extra disk space. A forced shutdown can leave `.fit-…` working files. Cloud-synced or network folders follow their own storage policies.
 
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
+
 ## Worksets and offline guide
 
 Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
